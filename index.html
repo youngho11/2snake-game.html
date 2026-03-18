@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Linked List Snake Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: 'Pretendard', system-ui, sans-serif;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            background-color: #1e293b;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            border: 2px solid #334155;
+            border-radius: 8px;
+            image-rendering: pixelated;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="text-center mb-6">
+        <h1 class="text-4xl font-bold text-emerald-400 mb-2">SNAKE LINKED LIST</h1>
+        <p class="text-slate-400">음식을 먹어 몸통(노드)을 연결하세요!</p>
+    </div>
+
+    <div class="relative group">
+        <div id="score-board" class="absolute -top-10 left-0 w-full flex justify-between px-2 font-mono text-xl">
+            <span>SCORE: <span id="score" class="text-emerald-400">0</span></span>
+            <span>BEST: <span id="best-score" class="text-amber-400">0</span></span>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+        
+        <!-- Game Over Overlay -->
+        <div id="overlay" class="absolute inset-0 bg-slate-900/80 flex flex-col items-center justify-center hidden rounded-lg">
+            <h2 class="text-4xl font-bold text-red-500 mb-4">GAME OVER</h2>
+            <button onclick="resetGame()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-8 py-3 rounded-full font-bold transition-all transform active:scale-95">
+                다시 시작
+            </button>
+        </div>
+    </div>
+
+    <!-- Controls Info -->
+    <div class="mt-8 grid grid-cols-2 gap-8 text-slate-400 text-sm">
+        <div class="flex flex-col items-center">
+            <span class="mb-2 font-bold text-slate-200">PC 컨트롤</span>
+            <div class="flex gap-2">
+                <kbd class="px-2 py-1 bg-slate-800 rounded border border-slate-600">방향키</kbd>
+                <span>또는</span>
+                <kbd class="px-2 py-1 bg-slate-800 rounded border border-slate-600">WASD</kbd>
+            </div>
+        </div>
+        <div class="flex flex-col items-center">
+            <span class="mb-2 font-bold text-slate-200">알고리즘</span>
+            <span>Head: AddFirst / Tail: RemoveLast</span>
+        </div>
+    </div>
+
+    <!-- Mobile Touch Controls -->
+    <div class="mt-6 grid grid-cols-3 gap-2 md:hidden">
+        <div></div>
+        <button onpointerdown="changeDirection({keyCode: 38})" class="w-12 h-12 bg-slate-700 rounded-lg flex items-center justify-center"><i class="fas fa-chevron-up"></i></button>
+        <div></div>
+        <button onpointerdown="changeDirection({keyCode: 37})" class="w-12 h-12 bg-slate-700 rounded-lg flex items-center justify-center"><i class="fas fa-chevron-left"></i></button>
+        <button onpointerdown="changeDirection({keyCode: 40})" class="w-12 h-12 bg-slate-700 rounded-lg flex items-center justify-center"><i class="fas fa-chevron-down"></i></button>
+        <button onpointerdown="changeDirection({keyCode: 39})" class="w-12 h-12 bg-slate-700 rounded-lg flex items-center justify-center"><i class="fas fa-chevron-right"></i></button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+    <script>
+        /**
+         * Snake Game Logic using Linked List Principles
+         */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const bestScoreEl = document.getElementById('best-score');
+        const overlay = document.getElementById('overlay');
+
+        const gridSize = 20;
+        let tileCount;
+        
+        // Snake represented as an array (acting as a Linked List)
+        let snake = [];
+        let food = { x: 5, y: 5 };
+        let dx = 0;
+        let dy = 0;
+        let nextDx = 0;
+        let nextDy = 0;
+        let score = 0;
+        let bestScore = localStorage.getItem('snakeBestScore') || 0;
+        let gameLoop;
+        let isPaused = false;
+
+        function init() {
+            // Responsive canvas size
+            const size = Math.min(window.innerWidth - 40, 400);
+            canvas.width = size;
+            canvas.height = size;
+            tileCount = canvas.width / gridSize;
+            
+            bestScoreEl.innerText = bestScore;
+            resetGame();
+        }
+
+        function resetGame() {
+            // Initial Snake (Linked List: Head at index 0)
+            snake = [
+                { x: 10, y: 10 },
+                { x: 10, y: 11 },
+                { x: 10, y: 12 }
+            ];
+            
+            dx = 0;
+            dy = -1;
+            nextDx = 0;
+            nextDy = -1;
+            score = 0;
+            scoreEl.innerText = score;
+            overlay.classList.add('hidden');
+            
+            spawnFood();
+            
+            if (gameLoop) clearInterval(gameLoop);
+            gameLoop = setInterval(draw, 100);
+        }
+
+        function spawnFood() {
+            food = {
+                x: Math.floor(Math.random() * tileCount),
+                y: Math.floor(Math.random() * tileCount)
+            };
+            // Prevent food from spawning on snake body
+            for (let part of snake) {
+                if (part.x === food.x && part.y === food.y) {
+                    return spawnFood();
+                }
+            }
+        }
+
+        function draw() {
+            update();
+            if (isGameOver()) {
+                endGame();
+                return;
+            }
+
+            // Clear Background
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Grid Lines (Subtle)
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 0.5;
+            for(let i=0; i<canvas.width; i+=gridSize) {
+                ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,canvas.height); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(canvas.width,i); ctx.stroke();
+            }
+
+            // Draw Food
+            ctx.fillStyle = '#f43f5e';
+            ctx.beginPath();
+            ctx.arc(food.x * gridSize + gridSize/2, food.y * gridSize + gridSize/2, gridSize/2 - 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Draw Snake (Iterate through Linked List)
+            snake.forEach((part, index) => {
+                const isHead = index === 0;
+                ctx.fillStyle = isHead ? '#10b981' : '#34d399';
+                
+                // Rounded rectangle for body parts
+                const padding = isHead ? 1 : 2;
+                drawRoundedRect(
+                    part.x * gridSize + padding, 
+                    part.y * gridSize + padding, 
+                    gridSize - padding*2, 
+                    gridSize - padding*2, 
+                    isHead ? 6 : 4
+                );
+
+                if (isHead) {
+                    // Eyes
+                    ctx.fillStyle = 'white';
+                    const eyeSize = 3;
+                    ctx.fillRect(part.x * gridSize + 5, part.y * gridSize + 5, eyeSize, eyeSize);
+                    ctx.fillRect(part.x * gridSize + 12, part.y * gridSize + 5, eyeSize, eyeSize);
+                }
+            });
+        }
+
+        function update() {
+            dx = nextDx;
+            dy = nextDy;
+
+            // 1. Create new head node (Linked List: AddFirst)
+            const head = { x: snake[0].x + dx, y: snake[0].y + dy };
+            
+            // Check food collision
+            if (head.x === food.x && head.y === food.y) {
+                score += 10;
+                scoreEl.innerText = score;
+                spawnFood();
+                // When eating, we add the head but DON'T remove the tail (Growth)
+            } else {
+                // 2. Remove tail node (Linked List: RemoveLast)
+                if (dx !== 0 || dy !== 0) {
+                    snake.pop();
+                }
+            }
+
+            // Add new head to the front of the list
+            if (dx !== 0 || dy !== 0) {
+                snake.unshift(head);
+            }
+        }
+
+        function isGameOver() {
+            const head = snake[0];
+            
+            // Wall collision
+            if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) {
+                return true;
+            }
+            
+            // Self collision (Body nodes)
+            for (let i = 1; i < snake.length; i++) {
+                if (snake[i].x === head.x && snake[i].y === head.y) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function endGame() {
+            clearInterval(gameLoop);
+            overlay.classList.remove('hidden');
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('snakeBestScore', bestScore);
+                bestScoreEl.innerText = bestScore;
+            }
+        }
+
+        function changeDirection(e) {
+            const key = e.keyCode;
+            const LEFT = 37, UP = 38, RIGHT = 39, DOWN = 40;
+            const A = 65, W = 87, D = 68, S = 83;
+
+            // Prevent reversing direction (e.g., cannot go right if moving left)
+            if ((key === LEFT || key === A) && dx !== 1) { nextDx = -1; nextDy = 0; }
+            if ((key === UP || key === W) && dy !== 1) { nextDx = 0; nextDy = -1; }
+            if ((key === RIGHT || key === D) && dx !== -1) { nextDx = 1; nextDy = 0; }
+            if ((key === DOWN || key === S) && dy !== -1) { nextDx = 0; nextDy = 1; }
+        }
+
+        function drawRoundedRect(x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        window.addEventListener('keydown', changeDirection);
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
